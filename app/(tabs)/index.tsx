@@ -1,98 +1,194 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+// ARQUIVO: app/(tabs)/index.tsx
+import { MaterialIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { Alert, FlatList, ListRenderItem, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import Header from '../../components/Header';
+import MedicationCard from '../../components/MedicationCard';
+import { THEME } from '../../constants/theme';
+import { Medication } from '../../constants/types';
+import { useMedicationContext } from '../../context/MedicationContext';
+import { useBattery } from '../../hooks/useBattery';
+import { useMedications } from '../../hooks/useMedications';
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const router = useRouter();
+  const { medications, dispenseMedication, toggleMedication } = useMedications();
+  const { removeMedications, isConnected } = useMedicationContext();
+  const { batteryLevel } = useBattery();
+  
+  // ESTADOS DE SELEÇÃO
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  // Filtra apenas remédios reais (remove o botão '+')
+  const realMedications = medications.filter(m => m.id !== 'add-btn');
+  const isAllSelected = realMedications.length > 0 && selectedIds.length === realMedications.length;
+
+  // --- LOGICA DE SELEÇÃO ---
+
+  const handleLongPress = (id: string) => {
+    if (id === 'add-btn') return;
+    setIsSelectionMode(true);
+    setSelectedIds([id]);
+  };
+
+  const handlePress = (med: Medication) => {
+    if (med.id === 'add-btn') {
+      if (isSelectionMode) return; // Não faz nada se tiver selecionando
+      router.push('/add');
+      return;
+    }
+
+    if (isSelectionMode) {
+      if (selectedIds.includes(med.id)) {
+        const newIds = selectedIds.filter(id => id !== med.id);
+        setSelectedIds(newIds);
+        if (newIds.length === 0) setIsSelectionMode(false);
+      } else {
+        setSelectedIds([...selectedIds, med.id]);
+      }
+    } else {
+      router.push({ pathname: '/add', params: { id: med.id } });
+    }
+  };
+
+  // --- NOVA FUNÇÃO: SELECT ALL ---
+  const handleSelectAll = () => {
+    if (isAllSelected) {
+      // Se tudo estiver selecionado, limpa a seleção
+      setSelectedIds([]);
+    } else {
+      // Se não, seleciona todos os IDs reais
+      const allIds = realMedications.map(m => m.id);
+      setSelectedIds(allIds);
+    }
+  };
+
+  const cancelSelection = () => {
+    setIsSelectionMode(false);
+    setSelectedIds([]);
+  };
+
+  const deleteSelected = () => {
+    Alert.alert(
+      "Deletar Medicamentos",
+      `Deseja deletar ${selectedIds.length} item(ns)?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        { 
+          text: "Deletar", 
+          style: "destructive", 
+          onPress: async () => {
+            await removeMedications(selectedIds);
+            setIsSelectionMode(false);
+            setSelectedIds([]);
+          }
+        }
+      ]
+    );
+  };
+
+  const renderItem: ListRenderItem<Medication> = ({ item }) => (
+    <View style={styles.columnWrapper}>
+      <MedicationCard 
+        data={item} 
+        onDispense={dispenseMedication}
+        onToggle={toggleMedication}
+        isSelectionMode={isSelectionMode}
+        isSelected={selectedIds.includes(item.id)}
+        onLongPress={() => handleLongPress(item.id)}
+        onPress={() => handlePress(item)}
+      />
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="dark-content" backgroundColor={THEME.colors.background} />
+      
+      {/* HEADER CONDICIONAL */}
+      {isSelectionMode ? (
+        <View style={styles.selectionHeader}>
+          {/* Botão Fechar (X) */}
+          <TouchableOpacity onPress={cancelSelection} style={styles.headerBtn}>
+            <MaterialIcons name="close" size={24} color={THEME.colors.textDark} />
+          </TouchableOpacity>
+          
+          <Text style={styles.selectionTitle}>
+            {selectedIds.length} selecionado{selectedIds.length !== 1 ? 's' : ''}
+          </Text>
+          
+          <View style={styles.headerActions}>
+            {/* --- BOTÃO SELECT ALL --- */}
+            <TouchableOpacity onPress={handleSelectAll} style={styles.headerBtn}>
+              <MaterialIcons 
+                // Muda o ícone visualmente para indicar a ação
+                name={isAllSelected ? "deselect" : "select-all"} 
+                size={24} 
+                color={THEME.colors.primary} 
+              />
+            </TouchableOpacity>
+
+            {/* Botão Deletar */}
+            <TouchableOpacity onPress={deleteSelected} style={styles.headerBtn}>
+              <MaterialIcons name="delete" size={24} color={THEME.colors.danger} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : (
+        <Header batteryLevel={batteryLevel} isConnected={isConnected} />
+      )}
+
+      <FlatList
+        data={medications}
+        renderItem={renderItem}
+        keyExtractor={(item) => item.id}
+        numColumns={2}
+        contentContainerStyle={styles.listContent}
+        columnWrapperStyle={styles.listColumn}
+        showsVerticalScrollIndicator={false}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: { flex: 1, backgroundColor: THEME.colors.background },
+  listContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 100 },
+  listColumn: { justifyContent: 'space-between' },
+  columnWrapper: { width: '48%' },
+  
+  selectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+    backgroundColor: THEME.colors.cardBg,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.border,
+    zIndex: 10,
+    // Sombra leve para destacar que é um header diferente
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  selectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: THEME.colors.textDark,
+  },
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10, // Espaço entre o Select All e o Delete
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+  headerBtn: {
+    padding: 8,
+  }
 });
